@@ -1,0 +1,7 @@
+archive (3)/
+ocr_text/
+*.csv
+*.pkl
+*.joblib
+.ipynb_checkpoints/
+__pycache__/
