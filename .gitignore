@@ -5,3 +5,6 @@ ocr_text/
 *.joblib
 .ipynb_checkpoints/
 __pycache__/
+ocr_text_v2/
+test.pdf
+extraction_ancien.py

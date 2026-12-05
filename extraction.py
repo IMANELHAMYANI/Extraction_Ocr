@@ -45,6 +45,13 @@ def extraire_numero(texte):
     for v in re.findall(NUMERO, texte.upper()):
         if any(c.isdigit() for c in v):
             return v
+    # repli : "No. : ABC-123456" sans le mot Invoice ou Receipt
+    for ligne in texte.upper().splitlines():
+        if re.search(r"GST|ROC|REG|TEL|FAX|CO\.? ?NO|ID", ligne):
+            continue
+        m = re.search(r"\bNO\b[ \t.]*:[ \t]*([A-Z]{1,5}[-/]?\d{4,}[A-Z0-9/\-]*)", ligne)
+        if m:
+            return m.group(1)
     return None
 
 
@@ -122,7 +129,11 @@ def extraire_champs(texte):
     classes = list(modele.classes_)
     data["p_total"] = proba[:, classes.index("total")]
     data["p_company"] = proba[:, classes.index("company")]
-    resultat["societe"] = lignes[data["p_company"].idxmax()]
+    # un titre comme CASH ou TAX INVOICE n'est pas un nom de société
+    generique = r"^\W*(CASH( BILL| SALES?)?|(SIMPLIFIED )?TAX INVOICE|INVOICE|RECEIPT|THANK YOU)\W*$"
+    noms = data[~data["ligne"].str.match(generique)]
+    if len(noms):
+        resultat["societe"] = lignes[noms["p_company"].idxmax()]
     candidats = data[data["a_montant"] == 1]
     if len(candidats):
         resultat["total"] = float(candidats.loc[candidats["p_total"].idxmax(), "montant"])
@@ -130,6 +141,23 @@ def extraire_champs(texte):
 
 
 def analyser(contenu, nom):
-    texte = "\n".join(pytesseract.image_to_string(pretraiter(p), lang="eng")
-                      for p in charger_pages(contenu, nom))
-    return {**extraire_champs(texte), "texte": texte}
+    pages = charger_pages(contenu, nom)
+    texte = "\n".join(pytesseract.image_to_string(pretraiter(p), lang="eng") for p in pages)
+    resultat = extraire_champs(texte)
+
+    # seconde lecture, seulement si la date ou le numéro manque
+    for psm in (6, 11):
+        if resultat["date"] and resultat["numero_facture"]:
+            break
+        agrandies = []
+        for p in pages:
+            gris = cv2.cvtColor(p, cv2.COLOR_BGR2GRAY)
+            f = 2000 / gris.shape[1]
+            agrandies.append(cv2.resize(gris, None, fx=f, fy=f,
+                                        interpolation=cv2.INTER_CUBIC if f > 1 else cv2.INTER_AREA))
+        autre = "\n".join(pytesseract.image_to_string(g, lang="eng", config=f"--psm {psm}")
+                          for g in agrandies)
+        resultat["date"] = resultat["date"] or extraire_date(autre)
+        resultat["numero_facture"] = resultat["numero_facture"] or extraire_numero(autre)
+
+    return {**resultat, "texte": texte}
