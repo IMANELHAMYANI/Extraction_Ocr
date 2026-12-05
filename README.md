@@ -33,17 +33,13 @@ Image → prétraitement → Tesseract OCR → Regex / Machine Learning → rés
 ## Lancer l'interface
 1. `pip install "streamlit==1.50.0" "protobuf>=4.25.8,<5"`
 2. `python -m streamlit run app.py`
-## Résultats sur le jeu de test (337 reçus)
+
+## Résultats sur le jeu de test (340 reçus)
 
 | Champ | Avant | Version finale |
 |---|---|---|
-| Total | 73,5 % | 77,4 % |
-| Société | 54,2 % | 72,4 % |
-| Date | 68,5 % | 70,8 % |
+| Total | 73,5 % | 76,8 % |
+| Société | 54,2 % | 71,8 % |
+| Date | 68,5 % | 70,2 % |
 
-Version finale : Tesseract (`--psm 6`), classifieur Extra Trees et correction du nom
-avec les sociétés connues (seuil 0,7).
-
-Limites : la correction ne vaut que pour les sociétés vues à l'entraînement ;
-les reçus tamponnés ou peu lisibles restent difficiles.
-Le modèle n'est pas versionné : exécuter `modele_ml.ipynb` pour le générer.
+3 reçus dont l'OCR ne renvoie aucun texte sont comptés comme des échecs.
