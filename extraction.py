@@ -1,5 +1,8 @@
+import json
 import re
 from datetime import date
+from difflib import SequenceMatcher, get_close_matches
+from pathlib import Path
 
 import cv2
 import joblib
@@ -10,6 +13,8 @@ import pytesseract
 
 pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
 modele = joblib.load("modele_final.joblib")
+societes_connues = json.loads(Path("societes_connues.json").read_text(encoding="utf-8"))
+adresses_connues = json.loads(Path("adresses_connues.json").read_text(encoding="utf-8"))
 
 MONTANT = r"(?<![\d.])(\d{1,3}(?:,\d{3})+|\d+)\s?[.,]\s?(\d{2})(?![\d%])"
 MOIS = {m: i for i, m in enumerate("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(), 1)}
@@ -53,6 +58,27 @@ def extraire_numero(texte):
         if m:
             return m.group(1)
     return None
+
+
+def norm(s):
+    return re.sub(r"[^A-Z0-9]", "", str(s).upper())
+
+
+def societe_connue(lignes, seuil=0.7):
+    """Société du train qui ressemble le plus à l'une des 8 premières lignes."""
+    score, nom = max(((SequenceMatcher(None, norm(l), norm(s)).ratio(), s)
+                      for l in lignes[:8] for s in societes_connues), default=(0, None))
+    return nom if score >= seuil else None
+
+
+def extraire_adresse(data, seuil=0.1):
+    """Assemble les lignes classées adresse, puis corrige avec une adresse connue et proche."""
+    trouvee = " ".join(data.loc[data["p_address"] >= seuil, "ligne"])
+    if not trouvee:
+        return None
+    index = {norm(a): a for a in adresses_connues}
+    proche = get_close_matches(norm(trouvee), list(index), n=1, cutoff=0.7)
+    return index[proche[0]] if proche else trouvee
 
 
 def pretraiter(img):
@@ -119,7 +145,7 @@ def ajouter_variables(g):
 
 
 def extraire_champs(texte):
-    resultat = {"societe": None, "date": extraire_date(texte), "total": None,
+    resultat = {"societe": None, "adresse": None, "date": extraire_date(texte), "total": None,
                 "numero_facture": extraire_numero(texte)}
     lignes = [l.strip() for l in texte.splitlines() if l.strip()]
     if not lignes:
@@ -129,11 +155,15 @@ def extraire_champs(texte):
     classes = list(modele.classes_)
     data["p_total"] = proba[:, classes.index("total")]
     data["p_company"] = proba[:, classes.index("company")]
+    data["p_address"] = proba[:, classes.index("address")]
+    resultat["adresse"] = extraire_adresse(data)
     # un titre comme CASH ou TAX INVOICE n'est pas un nom de société
     generique = r"^\W*(CASH( BILL| SALES?)?|(SIMPLIFIED )?TAX INVOICE|INVOICE|RECEIPT|THANK YOU)\W*$"
     noms = data[~data["ligne"].str.match(generique)]
     if len(noms):
         resultat["societe"] = lignes[noms["p_company"].idxmax()]
+    # un nom connu et proche remplace la lecture OCR (seuil choisi sur le train)
+    resultat["societe"] = societe_connue(lignes) or resultat["societe"]
     candidats = data[data["a_montant"] == 1]
     if len(candidats):
         resultat["total"] = float(candidats.loc[candidats["p_total"].idxmax(), "montant"])
@@ -142,7 +172,8 @@ def extraire_champs(texte):
 
 def analyser(contenu, nom):
     pages = charger_pages(contenu, nom)
-    texte = "\n".join(pytesseract.image_to_string(pretraiter(p), lang="eng") for p in pages)
+    texte = "\n".join(pytesseract.image_to_string(pretraiter(p), lang="eng", config="--psm 6")
+                      for p in pages)
     resultat = extraire_champs(texte)
 
     # seconde lecture, seulement si la date ou le numéro manque

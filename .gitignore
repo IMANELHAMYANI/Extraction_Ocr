@@ -8,3 +8,4 @@ __pycache__/
 ocr_text_v2/
 test.pdf
 extraction_ancien.py
+app_ancien.py

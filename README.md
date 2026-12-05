@@ -43,3 +43,17 @@ Image → prétraitement → Tesseract OCR → Regex / Machine Learning → rés
 | Date | 68,5 % | 70,2 % |
 
 3 reçus dont l'OCR ne renvoie aucun texte sont comptés comme des échecs.
+## Résultats sur le jeu de test (340 reçus)
+
+| Champ | Méthode | Précision |
+|---|---|---|
+| Total | Extra Trees | 76,8 % |
+| Société | Extra Trees + sociétés connues | 71,8 % |
+| Adresse | Extra Trees + adresses connues | 68,5 % |
+| Date | Regex | 70,2 % |
+| Numéro de facture | Regex | non évalué (non annoté) |
+
+
+## Interface
+`streamlit run app.py` : dépôt d'une image ou d'un PDF, cadres sur les champs trouvés,
+correction manuelle, export CSV et JSON.
