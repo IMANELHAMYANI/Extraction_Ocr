@@ -18,3 +18,18 @@ Image → prétraitement → Tesseract OCR → Regex / Machine Learning → rés
 |---|---|
 | Date | 68,5 % |
 | Total | 64,1 % |
+## Machine Learning (test, 340 reçus)
+| Méthode | Total | Société |
+|---|---|---|
+| Regex | 64,1 % | - |
+| Random Forest | 69,9 % | 53,9 % |
+| **Extra Trees** | **73,5 %** | **54,2 %** |
+
+## Lancer l'API
+1. Exécuter les notebooks pour créer `modele_final.joblib`
+2. `pip install fastapi uvicorn python-multipart pypdfium2`
+3. `python -m uvicorn api:app --reload`
+4. Ouvrir http://127.0.0.1:8000/docs
+## Lancer l'interface
+1. `pip install "streamlit==1.50.0" "protobuf>=4.25.8,<5"`
+2. `python -m streamlit run app.py`
