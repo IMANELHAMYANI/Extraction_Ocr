@@ -1,0 +1,135 @@
+import re
+from datetime import date
+
+import cv2
+import joblib
+import numpy as np
+import pandas as pd
+import pypdfium2 as pdfium
+import pytesseract
+
+pytesseract.pytesseract.tesseract_cmd = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+modele = joblib.load("modele_final.joblib")
+
+MONTANT = r"(?<![\d.])(\d{1,3}(?:,\d{3})+|\d+)\s?[.,]\s?(\d{2})(?![\d%])"
+MOIS = {m: i for i, m in enumerate("JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(), 1)}
+M = "|".join(MOIS)
+MOTIFS_DATE = [
+    (r"(?<!\d)(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?!\d)", "amj"),
+    (r"(?<!\d)(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{4}|\d{2})(?!\d)", "jma"),
+    (r"(?<!\d)(\d{1,2})[\s\-/]*(" + M + r")[A-Z]*[\s\-/,]*(\d{4}|\d{2})(?!\d)", "jma"),
+]
+NUMERO = r"(?:INVOICE|INV|DOCUMENT|DOC|BILL|RECEIPT)[ \t.]*(?:NUMBER|NO|N0|HO|#)[ \t.:#\-]*([A-Z0-9][A-Z0-9\-/]{2,})"
+
+
+def montants(ligne):
+    return [float(e.replace(",", "") + "." + d) for e, d in re.findall(MONTANT, ligne)]
+
+
+def extraire_date(texte):
+    t = texte.upper()
+    for motif, ordre in MOTIFS_DATE:
+        for g in re.findall(motif, t):
+            a, m, j = g if ordre == "amj" else g[::-1]
+            a = int(a) + (2000 if len(a) == 2 else 0)
+            m = MOIS[m] if m in MOIS else int(m)
+            try:
+                if 2000 <= a <= 2030:
+                    return date(a, m, int(j)).isoformat()
+            except ValueError:
+                pass
+    return None
+
+
+def extraire_numero(texte):
+    for v in re.findall(NUMERO, texte.upper()):
+        if any(c.isdigit() for c in v):
+            return v
+    return None
+
+
+def pretraiter(img):
+    gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    largeur = gris.shape[1]
+    if largeur < 1000 or largeur > 2000:
+        f = 1500 / largeur
+        gris = cv2.resize(gris, None, fx=f, fy=f,
+                          interpolation=cv2.INTER_CUBIC if f > 1 else cv2.INTER_AREA)
+    return gris
+
+
+def charger_pages(contenu, nom):
+    if nom.lower().endswith(".pdf"):
+        pdf = pdfium.PdfDocument(contenu)
+        return [cv2.cvtColor(np.array(p.render(scale=150 / 72).to_pil().convert("RGB")),
+                             cv2.COLOR_RGB2BGR) for p in pdf]
+    img = cv2.imdecode(np.frombuffer(contenu, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError("Fichier image illisible")
+    return [img]
+
+
+def variables(lignes):
+    tous = [x for l in lignes for x in montants(l)]
+    rows = []
+    for i, l in enumerate(lignes):
+        m = montants(l)
+        U = l.upper()
+        montant = m[-1] if m else 0.0
+        rows.append({
+            "ligne": U,
+            "position": i / max(len(lignes) - 1, 1),
+            "part_chiffres": sum(c.isdigit() for c in l) / len(l),
+            "longueur": len(l),
+            "a_montant": int(bool(m)),
+            "montant_max": int(bool(m) and montant == max(tous)),
+            "repetitions": tous.count(montant) if m else 0,
+            "mot_total": int("TOTAL" in U),
+            "total_avant": int(i > 0 and "TOTAL" in lignes[i - 1].upper()),
+            "mot_paiement": int(bool(re.search(r"CASH|CHANGE|TENDER", U))),
+            "montant": montant,
+        })
+    return pd.DataFrame(rows)
+
+
+def ajouter_variables(g):
+    g = g.copy()
+    U = g["ligne"]
+    m = g["montant"].where(g["a_montant"] == 1)
+    g["rang_montant"] = m.rank(pct=True).fillna(0)
+    g["mot_arrondi"] = U.str.contains("ROUND").astype(int)
+    g["mot_final"] = U.str.contains(r"GRAND|PAYABLE|DUE|NETT|INCL|TOTAL\s*PAY").astype(int)
+    g["mot_exclu"] = U.str.contains(r"SUB|QTY|ITEM|DISC|TAX|GST|EXCL|SUPPL").astype(int)
+    especes = m[U.str.contains(r"CASH|TENDER")].dropna()
+    rendu = m[U.str.contains("CHANGE")].dropna()
+    g["especes_moins_rendu"] = 0
+    if len(especes) and len(rendu):
+        attendu = especes.max() - rendu.iloc[-1]
+        g["especes_moins_rendu"] = ((m - attendu).abs() < 0.005).astype(int)
+    for k in [-2, -1, 1]:
+        g[f"voisin_total_{k}"] = U.shift(-k, fill_value="").str.contains("TOTAL").astype(int)
+    return g
+
+
+def extraire_champs(texte):
+    resultat = {"societe": None, "date": extraire_date(texte), "total": None,
+                "numero_facture": extraire_numero(texte)}
+    lignes = [l.strip() for l in texte.splitlines() if l.strip()]
+    if not lignes:
+        return resultat
+    data = ajouter_variables(variables(lignes))
+    proba = modele.predict_proba(data)
+    classes = list(modele.classes_)
+    data["p_total"] = proba[:, classes.index("total")]
+    data["p_company"] = proba[:, classes.index("company")]
+    resultat["societe"] = lignes[data["p_company"].idxmax()]
+    candidats = data[data["a_montant"] == 1]
+    if len(candidats):
+        resultat["total"] = float(candidats.loc[candidats["p_total"].idxmax(), "montant"])
+    return resultat
+
+
+def analyser(contenu, nom):
+    texte = "\n".join(pytesseract.image_to_string(pretraiter(p), lang="eng")
+                      for p in charger_pages(contenu, nom))
+    return {**extraire_champs(texte), "texte": texte}
