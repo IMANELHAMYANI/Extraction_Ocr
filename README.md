@@ -57,3 +57,20 @@ Image → prétraitement → Tesseract OCR → Regex / Machine Learning → rés
 ## Interface
 `streamlit run app.py` : dépôt d'une image ou d'un PDF, cadres sur les champs trouvés,
 correction manuelle, export CSV et JSON.
+### Numéro de facture : mesure à la main
+
+SROIE ne fournit pas le numéro de facture. Pour le mesurer, nous avons relevé
+à la main le numéro de 30 reçus tirés au hasard dans le jeu de test (dossier
+`verification_numero/`, hors dépôt), puis comparé avec ce que l'application extrait.
+
+| Version du Regex | Exact | Faux numéros (reçus sans numéro) |
+|---|---|---|
+| Avant (6 étiquettes, séparateurs stricts) | 25,0 % (7/28) | 0/2 |
+| Après (étiquettes ajoutées, séparateurs souples, correction O/0) | **60,7 % (17/28)** | 0/2 |
+
+Améliorations : étiquettes `Chk`, `CB#`, `TRN`, `Invoice` sans `#` ; séparateurs
+comme `;` ; caractères parasites retirés (`$`) ; numéro coupé par un espace
+recollé ; lignes `GST`, `Tel`, `Reg` ignorées ; O et Q lus à la place d'un zéro corrigés.
+
+\* **Limite** :  Les erreurs restantes viennent surtout de l'OCR : caractère mal lu,
+numéro masqué ou tronqué, numéro absent du texte lu.

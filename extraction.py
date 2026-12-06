@@ -24,7 +24,12 @@ MOTIFS_DATE = [
     (r"(?<!\d)(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{4}|\d{2})(?!\d)", "jma"),
     (r"(?<!\d)(\d{1,2})[\s\-/]*(" + M + r")[A-Z]*[\s\-/,]*(\d{4}|\d{2})(?!\d)", "jma"),
 ]
-NUMERO = r"(?:INVOICE|INV|DOCUMENT|DOC|BILL|RECEIPT)[ \t.]*(?:NUMBER|NO|N0|HO|#)[ \t.:#\-]*([A-Z0-9][A-Z0-9\-/]{2,})"
+ETIQ = r"(?:INVOICE|INV|DOCUMENT|DOC|BILL|RECEIPT|RCPT|CHK|CB|TRN)"
+MARQ = r"(?:NUMBER|NO|N0|HO|#)?"
+SEP = r"[ \t.:;#\-_|!]*"
+VAL = r"((?=[A-Z0-9$/\-]*\d{3})[A-Z0-9][A-Z0-9$/\-]{2,}(?:[ \t]\d{3,}(?![\d/:]))?)"
+NUMERO = rf"\b{ETIQ}[ \t.]*{MARQ}{SEP}{VAL}"
+A_IGNORER = re.compile(r"GST|ROC|\bREG\b|\bTEL\b|\bFAX\b|CO\.? ?NO|\bID\b")
 
 
 def montants(ligne):
@@ -46,15 +51,25 @@ def extraire_date(texte):
     return None
 
 
+def corriger_ocr(v):
+    """Confusions O/Q lus à la place d'un zéro dans un numéro."""
+    v = re.sub(r"(?<=\d)[OQ](?=\d)", "0", v)
+    return re.sub(r"(?<=[A-Z])O(?=\d{3})", "0", v)
+
+
 def extraire_numero(texte):
-    for v in re.findall(NUMERO, texte.upper()):
-        if any(c.isdigit() for c in v):
-            return v
-    # repli : "No. : ABC-123456" sans le mot Invoice ou Receipt
-    for ligne in texte.upper().splitlines():
-        if re.search(r"GST|ROC|REG|TEL|FAX|CO\.? ?NO|ID", ligne):
+    lignes = texte.upper().splitlines()
+    for l in lignes:
+        if A_IGNORER.search(l):
             continue
-        m = re.search(r"\bNO\b[ \t.]*:[ \t]*([A-Z]{1,5}[-/]?\d{4,}[A-Z0-9/\-]*)", ligne)
+        m = re.search(NUMERO, l)
+        if m and sum(c.isdigit() for c in m.group(1)) >= 3:
+            return corriger_ocr(re.sub(r"[ \t$]", "", m.group(1)).strip("-/"))
+    # repli : "NO. : 142507" ou "No. : ABC-123456"
+    for l in lignes:
+        if A_IGNORER.search(l):
+            continue
+        m = re.search(r"\bNO\b[ \t.]*:[ \t]*([A-Z]{0,5}[-/]?\d{4,}[A-Z0-9/\-]*)", l)
         if m:
             return m.group(1)
     return None
