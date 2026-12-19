@@ -47,11 +47,22 @@ Image → prétraitement → Tesseract OCR → Regex / Machine Learning → rés
 
 | Champ | Méthode | Précision |
 |---|---|---|
-| Total | Extra Trees | 76,8 % |
+| Total | Extra Trees + vote par montant | 77,4 % |
+| Adresse | Extra Trees + bloc de lignes + adresses connues | 75,3 % |
 | Société | Extra Trees + sociétés connues | 71,8 % |
-| Adresse | Extra Trees + adresses connues | 68,5 % |
 | Date | Regex | 70,2 % |
-| Numéro de facture | Regex | non évalué (non annoté) |
+| Numéro de facture | Regex | 60,7 % (mesure manuelle, voir plus bas) |
+
+### Amélioration du total et de l'adresse
+
+Réglages choisis par validation croisée sur le train (GroupKFold, 5 plis), puis une seule évaluation sur le test.
+
+| Champ | Changement | Validation croisée (train) | Test |
+|---|---|---|---|
+| Total | 6 nouvelles variables (multiple de 0,05 RM, paiement juste après, sous-total + taxe + arrondi, ...) + somme des probabilités par montant | 78,5 % → 80,1 % | 76,8 % → 77,4 % |
+| Adresse | 8 nouvelles variables (code postal, mots JALAN / TAMAN / LOT, ...) + meilleur bloc de lignes consécutives | 71,7 % → 74,3 % | 68,5 % → 75,3 % |
+
+Les réglages retenus sont dans `config_extraction.json`, lu par `extraction.py`. L'ancien modèle est gardé dans `modele_final_v2.joblib`.
 
 
 ## Interface

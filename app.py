@@ -137,7 +137,7 @@ with st.sidebar:
                 "classifieur Extra Trees pour la société, l'adresse et le total")
     st.header("Précision mesurée")
     st.caption("Sur 340 reçus de test (SROIE)")
-    for nom_champ, score in [("Total", 76.8), ("Société", 71.8), ("Adresse", 68.5), ("Date", 70.2)]:
+    for nom_champ, score in [("Total", 77.4), ("Adresse", 75.3), ("Société", 71.8), ("Date", 70.2)]:
         st.markdown(f'{nom_champ} : <b>{str(score).replace(".", ",")} %</b>'
                     f'<div class="barre"><div style="width:{score}%"></div></div>',
                     unsafe_allow_html=True)
