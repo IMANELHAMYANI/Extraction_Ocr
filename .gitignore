@@ -1,11 +1,25 @@
+# Données (à télécharger depuis Kaggle)
 archive (3)/
 ocr_text/
+ocr_text_v2/
+ocr_entete/
+verification_numero/
+
+# Fichiers générés
 *.csv
 *.pkl
 *.joblib
+recus.db
+
+# Python / Jupyter
 .ipynb_checkpoints/
 __pycache__/
-ocr_text_v2/
+
+# Secrets Streamlit
+.streamlit/secrets.toml
+
+# Fichiers de travail
 test.pdf
 extraction_ancien.py
-app_ancien.pyverification_numero/
+app_ancien.py
+echantillon_recus.png

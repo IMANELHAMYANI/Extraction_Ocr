@@ -20,7 +20,8 @@ societes_connues = json.loads((DOSSIER / "societes_connues.json").read_text(enco
 adresses_connues = json.loads((DOSSIER / "adresses_connues.json").read_text(encoding="utf-8"))
 
 # Réglages choisis par validation croisée sur le train (écrits par le notebook)
-CONFIG = {"total": "ligne", "methode_adresse": "seuil", "seuil_adresse": 0.1}
+CONFIG = {"total": "ligne", "methode_adresse": "seuil", "seuil_adresse": 0.1, "seuil_connue": 0.8,
+          "date": "premiere", "total_especes": "non", "entete_societe": False}
 if (DOSSIER / "config_extraction.json").exists():
     CONFIG.update(json.loads((DOSSIER / "config_extraction.json").read_text(encoding="utf-8")))
 
@@ -32,12 +33,6 @@ MOTIFS_DATE = [
     (r"(?<!\d)(\d{1,2})\s*[-/.]\s*(\d{1,2})\s*[-/.]\s*(\d{4}|\d{2})(?!\d)", "jma"),
     (r"(?<!\d)(\d{1,2})[\s\-/]*(" + M + r")[A-Z]*[\s\-/,]*(\d{4}|\d{2})(?!\d)", "jma"),
 ]
-ETIQ = r"(?:INVOICE|INV|DOCUMENT|DOC|BILL|RECEIPT|RCPT|CHK|CB|TRN)"
-MARQ = r"(?:NUMBER|NO|N0|HO|#)?"
-SEP = r"[ \t.:;#\-_|!]*"
-VAL = r"((?=[A-Z0-9$/\-]*\d{3})[A-Z0-9][A-Z0-9$/\-]{2,}(?:[ \t]\d{3,}(?![\d/:]))?)"
-NUMERO = rf"\b{ETIQ}[ \t.]*{MARQ}{SEP}{VAL}"
-A_IGNORER = re.compile(r"GST|ROC|\bREG\b|\bTEL\b|\bFAX\b|CO\.? ?NO|\bID\b")
 
 # Mots-clés des nouvelles variables
 MOTS_ADRESSE = (r"\b(?:JALAN|JLN|TAMAN|TMN|LOT|LORONG|LRG|PERSIARAN|BANDAR|BDR|SEKSYEN|SECTION|"
@@ -64,7 +59,25 @@ def montants(ligne):
     return [float(e.replace(",", "") + "." + d) for e, d in re.findall(MONTANT, ligne)]
 
 
-def extraire_date(texte):
+HEURE = re.compile(r"(?<!\d)\d{1,2}\s?:\s?\d{2}(?!\d)")
+
+
+def extraire_date(texte, mode=None):
+    """premiere : première date du texte ;
+    heure : d'abord une date sur une ligne avec une heure, puis sur une ligne DATE."""
+    mode = mode or CONFIG["date"]
+    if mode == "heure":
+        lignes = texte.splitlines()
+        for garder in (lambda l: HEURE.search(l), lambda l: "DATE" in l.upper()):
+            for l in lignes:
+                if garder(l):
+                    d = date_brute(l)
+                    if d:
+                        return d
+    return date_brute(texte)
+
+
+def date_brute(texte):
     t = texte.upper()
     for motif, ordre in MOTIFS_DATE:
         for g in re.findall(motif, t):
@@ -79,38 +92,15 @@ def extraire_date(texte):
     return None
 
 
-def corriger_ocr(v):
-    """Confusions O/Q lus à la place d'un zéro dans un numéro."""
-    v = re.sub(r"(?<=\d)[OQ](?=\d)", "0", v)
-    return re.sub(r"(?<=[A-Z])O(?=\d{3})", "0", v)
-
-
-def extraire_numero(texte):
-    lignes = texte.upper().splitlines()
-    for l in lignes:
-        if A_IGNORER.search(l):
-            continue
-        m = re.search(NUMERO, l)
-        if m and sum(c.isdigit() for c in m.group(1)) >= 3:
-            return corriger_ocr(re.sub(r"[ \t$]", "", m.group(1)).strip("-/"))
-    # repli : "NO. : 142507" ou "No. : ABC-123456"
-    for l in lignes:
-        if A_IGNORER.search(l):
-            continue
-        m = re.search(r"\bNO\b[ \t.]*:[ \t]*([A-Z]{0,5}[-/]?\d{4,}[A-Z0-9/\-]*)", l)
-        if m:
-            return m.group(1)
-    return None
-
-
 def norm(s):
     return re.sub(r"[^A-Z0-9]", "", str(s).upper())
 
 
-def societe_connue(lignes, seuil=0.7):
-    """Société du train qui ressemble le plus à l'une des 8 premières lignes."""
+def societe_connue(lignes, seuil=0.7, connues=None):
+    """Société connue qui ressemble le plus à l'une des 8 premières lignes."""
+    connues = societes_connues if connues is None else connues
     score, nom = max(((SequenceMatcher(None, norm(l), norm(s)).ratio(), s)
-                      for l in lignes[:8] for s in societes_connues), default=(0, None))
+                      for l in lignes[:8] for s in connues), default=(0, None))
     return nom if score >= seuil else None
 
 
@@ -147,10 +137,39 @@ def corriger_adresse(trouvee, index=None):
     return index[proche[0]] if proche else trouvee
 
 
+def adresse_connue_dans_blocs(lignes, index=None, debut=12, longueur=5, plancher=0.6):
+    """Compare chaque bloc de 1 à 5 lignes consécutives (début dans les 12 premières lignes)
+    aux adresses connues. Renvoie (adresse connue la plus ressemblante, ressemblance)."""
+    index = INDEX_ADRESSES if index is None else index
+    cles = list(index)
+    meilleur, choix = 0.0, None
+    for i in range(min(len(lignes), debut)):
+        for j in range(i, min(i + longueur, len(lignes))):
+            bloc = norm(" ".join(lignes[i:j + 1]))
+            if len(bloc) < 10:
+                continue
+            for c in get_close_matches(bloc, cles, n=1, cutoff=max(plancher, meilleur)):
+                r = SequenceMatcher(None, bloc, c).ratio()
+                if r > meilleur:
+                    meilleur, choix = r, index[c]
+    return choix, meilleur
+
+
+def adresse_complete(lignes, p, methode, seuil, seuil_connue=0.8, index=None):
+    """connue : adresse connue retrouvée dans un bloc si ressemblance >= seuil_connue,
+    sinon méthode bloc ; bloc / seuil : lecture du modèle puis correction."""
+    index = INDEX_ADRESSES if index is None else index
+    if methode == "connue":
+        choix, r = adresse_connue_dans_blocs(lignes, index)
+        if choix is not None and r >= seuil_connue:
+            return choix
+        methode = "bloc"
+    return corriger_adresse(trouver_adresse(lignes, p, methode, seuil), index)
+
+
 def extraire_adresse(data):
-    trouvee = trouver_adresse(list(data["ligne"]), list(data["p_address"]),
-                              CONFIG["methode_adresse"], CONFIG["seuil_adresse"])
-    return corriger_adresse(trouvee)
+    return adresse_complete(list(data["ligne"]), list(data["p_address"]), CONFIG["methode_adresse"],
+                            CONFIG["seuil_adresse"], CONFIG["seuil_connue"])
 
 
 # ---------------------------------------------------------------- total
@@ -168,7 +187,44 @@ def choisir_total(data, strategie):
     return float(scores.idxmax())
 
 
+def total_par_especes(data):
+    """Espèces données moins monnaie rendue, si les deux sont lisibles."""
+    U = data["ligne"]
+    m = data["montant"].where(data["a_montant"] == 1)
+    especes = m[U.str.contains(r"CASH|TENDER")].dropna()
+    rendu = m[U.str.contains("CHANGE")].dropna()
+    if len(especes) and len(rendu):
+        v = round(especes.max() - rendu.iloc[-1], 2)
+        if v > 0:
+            return v
+    return None
+
+
+def total_final(data, strategie, especes="non"):
+    """Total du modèle, éventuellement remplacé par espèces - rendu :
+    toujours : dès qu'ils diffèrent ; absent : seulement si ce montant n'est lu nulle part
+    (ligne du total mal lue) ; present : seulement s'il est lu ailleurs sur le reçu."""
+    t = choisir_total(data, strategie)
+    if especes == "non":
+        return t
+    v = total_par_especes(data)
+    if v is None or (t is not None and abs(t - v) < 0.005):
+        return t
+    lu = bool(((data["montant"] - v).abs() < 0.005).any())
+    if especes == "toujours" or (especes == "absent" and not lu) or (especes == "present" and lu):
+        return v
+    return t
+
 # ---------------------------------------------------------------- image
+def lire_entete(pages, part=0.3, largeur=2000):
+    """Relit le haut de la première page (30 %), agrandi, pour retrouver le nom de la société."""
+    gris = cv2.cvtColor(pages[0], cv2.COLOR_BGR2GRAY)
+    haut = gris[:max(1, int(gris.shape[0] * part))]
+    f = largeur / haut.shape[1]
+    haut = cv2.resize(haut, None, fx=f, fy=f, interpolation=cv2.INTER_CUBIC if f > 1 else cv2.INTER_AREA)
+    return pytesseract.image_to_string(haut, lang="eng", config="--psm 6")
+
+
 def pretraiter(img):
     gris = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     largeur = gris.shape[1]
@@ -274,8 +330,7 @@ def ajouter_variables_v3(g):
 
 # ---------------------------------------------------------------- extraction
 def extraire_champs(texte):
-    resultat = {"societe": None, "adresse": None, "date": extraire_date(texte), "total": None,
-                "numero_facture": extraire_numero(texte)}
+    resultat = {"societe": None, "adresse": None, "date": extraire_date(texte), "total": None}
     lignes = [l.strip() for l in texte.splitlines() if l.strip()]
     if not lignes:
         return resultat
@@ -293,7 +348,7 @@ def extraire_champs(texte):
         resultat["societe"] = lignes[noms["p_company"].idxmax()]
     # un nom connu et proche remplace la lecture OCR (seuil choisi sur le train)
     resultat["societe"] = societe_connue(lignes) or resultat["societe"]
-    resultat["total"] = choisir_total(data, CONFIG["total"])
+    resultat["total"] = total_final(data, CONFIG["total"], CONFIG["total_especes"])
     return resultat
 
 
@@ -303,9 +358,9 @@ def analyser(contenu, nom):
                       for p in pages)
     resultat = extraire_champs(texte)
 
-    # seconde lecture, seulement si la date ou le numéro manque
+    # seconde lecture, seulement si la date manque
     for psm in (6, 11):
-        if resultat["date"] and resultat["numero_facture"]:
+        if resultat["date"]:
             break
         agrandies = []
         for p in pages:
@@ -316,6 +371,10 @@ def analyser(contenu, nom):
         autre = "\n".join(pytesseract.image_to_string(g, lang="eng", config=f"--psm {psm}")
                           for g in agrandies)
         resultat["date"] = resultat["date"] or extraire_date(autre)
-        resultat["numero_facture"] = resultat["numero_facture"] or extraire_numero(autre)
+
+    # société : relecture de l'en-tête si aucun nom connu n'a été trouvé
+    if CONFIG["entete_societe"] and resultat["societe"] not in societes_connues:
+        entete = [l.strip() for l in lire_entete(pages).splitlines() if l.strip()]
+        resultat["societe"] = societe_connue(entete) or resultat["societe"]
 
     return {**resultat, "texte": texte}

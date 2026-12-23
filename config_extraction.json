@@ -1,5 +1,9 @@
 {
   "total": "somme",
-  "methode_adresse": "bloc",
-  "seuil_adresse": 0.05
+  "total_especes": "non",
+  "methode_adresse": "connue",
+  "seuil_adresse": 0.05,
+  "seuil_connue": 0.8,
+  "date": "heure",
+  "entete_societe": true
 }

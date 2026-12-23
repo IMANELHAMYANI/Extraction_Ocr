@@ -1,87 +1,118 @@
-# Extraction d'informations par OCR (SROIE)
+# ReçuScan — Extraction d'informations à partir de reçus par OCR
 
-Extraction de la date, du total et d'autres champs à partir de reçus scannés.
+*OCR-Based Information Extraction from Images and PDFs*
 
-## Pipeline
-Image → prétraitement → Tesseract OCR → Regex / Machine Learning → résultat structuré
+Projet réalisé par **Imane Lhamyani** et **Aya Lhamyani** (EMSI Rabat, 5IASDRG-3, 2026–2027),
+encadré par **Pr. Houda Orchi** et **Pr. Mounia Aarich**.
 
-## Notebooks
-1. `explorationDataset.ipynb` : exploration des données
-2. `ocr_tesseract.ipynb` : OCR
-3. `extraction_regex.ipynb` : extraction par règles
+ReçuScan lit un reçu (image ou PDF) avec Tesseract OCR sur CPU, puis en extrait quatre champs :
+la **société**, l'**adresse**, la **date** et le **total**.
+
+## Résultats (jeu de test SROIE, 340 reçus)
+
+| Champ | Méthode | Exactitude |
+|---|---|---|
+| Adresse | Classifieur Extra Trees + adresses connues | **79,7 %** (271 / 340) |
+| Total | Classifieur Extra Trees + vote par montant | **77,4 %** (263 / 340) |
+| Société | Classifieur Extra Trees + noms connus + relecture de l'en-tête | **74,7 %** (254 / 340) |
+| Date | Expression régulière | **70,5 %** (239 / 339) |
+
+Tous les réglages ont été choisis par validation croisée sur l'entraînement (GroupKFold, 5 plis
+groupés par reçu) ; le test n'a servi qu'à l'évaluation finale. Les 3 reçus dont l'OCR ne lit aucun
+texte sont comptés comme des échecs.
+
+## Méthode
+
+```
+Reçu (image / PDF) → prétraitement → Tesseract OCR → Regex (date)
+                                                   → Extra Trees (société, adresse, total) → correction par valeurs connues
+```
+
+- **Prétraitement** : PDF converti à 150 DPI, niveaux de gris, largeur ramenée à 1 500 px si besoin.
+- **OCR** : Tesseract 5, mode `psm 6` ; seconde lecture d'une image agrandie si la date manque.
+- **Date** : 3 formats reconnus, priorité à la date écrite à côté d'une heure, résultat au format AAAA-MM-JJ.
+- **Classifieur de lignes** : chaque ligne est classée en *total*, *société*, *adresse* ou *autre* par un
+  Extra Trees de 300 arbres (TF-IDF de groupes de 2 à 4 caractères + variables construites).
+- **Correction** : un nom ou une adresse mal lus sont remplacés par la valeur connue la plus proche.
 
 ## Données
-[SROIE v2 (Kaggle)](https://www.kaggle.com/datasets/urbikn/sroie-datasetv2), à placer dans `archive (3)/`.
 
-## Résultats des Regex (test, 340 reçus)
-| Champ | Exactitude |
+Jeu de données **SROIE 2019** : [SROIE v2 (Kaggle)](https://www.kaggle.com/datasets/urbikn/sroie-datasetv2),
+à placer dans le dossier `archive (3)/`. 626 reçus d'entraînement, 340 reçus de test (7 images
+communes aux deux parties ont été retirées du test).
+
+## Contenu du dépôt
+
+| Fichier | Rôle |
 |---|---|
-| Date | 68,5 % |
-| Total | 64,1 % |
-## Machine Learning (test, 340 reçus)
-| Méthode | Total | Société |
-|---|---|---|
-| Regex | 64,1 % | - |
-| Random Forest | 69,9 % | 53,9 % |
-| **Extra Trees** | **73,5 %** | **54,2 %** |
+| `explorationDataset.ipynb` | Exploration des données |
+| `ocr_tesseract.ipynb` | Prétraitement et lecture OCR |
+| `extraction_regex.ipynb` | Extraction par expressions régulières |
+| `modele_ml.ipynb` | Classifieur Extra Trees, validation croisée, évaluation finale ; crée `modele_final.joblib` |
+| `extraction.py` | Chaîne d'extraction utilisée par l'API |
+| `config_extraction.json` | Réglages retenus par validation croisée (écrits par le notebook) |
+| `societes_connues.json`, `adresses_connues.json` | Valeurs connues, tirées de l'entraînement |
+| `api.py` | API REST FastAPI (extraction, sécurité, historique) |
+| `app.py` | Interface web Streamlit |
+| `.streamlit/config.toml` | Thème de l'interface et taille maximale des fichiers |
 
-## Lancer l'API
-1. Exécuter les notebooks pour créer `modele_final.joblib`
-2. `pip install fastapi uvicorn python-multipart pypdfium2`
-3. `python -m uvicorn api:app --reload`
-4. Ouvrir http://127.0.0.1:8000/docs
-## Lancer l'interface
-1. `pip install "streamlit==1.50.0" "protobuf>=4.25.8,<5"`
-2. `python -m streamlit run app.py`
+Le modèle `modele_final.joblib` (environ 100 Mo) n'est pas dans le dépôt : il dépasse la limite de
+GitHub. Il est créé en exécutant `modele_ml.ipynb`.
 
-## Résultats sur le jeu de test (340 reçus)
+## Architecture
 
-| Champ | Avant | Version finale |
-|---|---|---|
-| Total | 73,5 % | 76,8 % |
-| Société | 54,2 % | 71,8 % |
-| Date | 68,5 % | 70,2 % |
+```
+Navigateur ──► Interface Streamlit (app.py) ──HTTP + X-API-Key──► API FastAPI (api.py) ──► extraction.py
+Autre logiciel ─────────────────────────────HTTP + X-API-Key──┘                      └──► recus.db (SQLite)
+```
 
-3 reçus dont l'OCR ne renvoie aucun texte sont comptés comme des échecs.
-## Résultats sur le jeu de test (340 reçus)
+L'interface est un **client** de l'API : toute l'extraction se fait côté serveur. Les reçus validés
+par l'utilisateur sont enregistrés dans une base SQLite (`recus.db`, créée automatiquement).
 
-| Champ | Méthode | Précision |
-|---|---|---|
-| Total | Extra Trees + vote par montant | 77,4 % |
-| Adresse | Extra Trees + bloc de lignes + adresses connues | 75,3 % |
-| Société | Extra Trees + sociétés connues | 71,8 % |
-| Date | Regex | 70,2 % |
-| Numéro de facture | Regex | 60,7 % (mesure manuelle, voir plus bas) |
+### Routes de l'API
 
-### Amélioration du total et de l'adresse
-
-Réglages choisis par validation croisée sur le train (GroupKFold, 5 plis), puis une seule évaluation sur le test.
-
-| Champ | Changement | Validation croisée (train) | Test |
+| Route | Méthode | Clé | Rôle |
 |---|---|---|---|
-| Total | 6 nouvelles variables (multiple de 0,05 RM, paiement juste après, sous-total + taxe + arrondi, ...) + somme des probabilités par montant | 78,5 % → 80,1 % | 76,8 % → 77,4 % |
-| Adresse | 8 nouvelles variables (code postal, mots JALAN / TAMAN / LOT, ...) + meilleur bloc de lignes consécutives | 71,7 % → 74,3 % | 68,5 % → 75,3 % |
+| `/sante` | GET | non | Vérifie que le serveur répond |
+| `/extraire` | POST | oui | Reçu (JPG, PNG, PDF) → 4 champs + texte OCR |
+| `/localiser` | POST | oui | Reçu + champs → cadre de chaque champ sur l'image |
+| `/recus` | GET | oui | Liste des reçus enregistrés |
+| `/recus` | POST | oui | Enregistre un reçu vérifié (409 si déjà enregistré) |
+| `/recus/{id}` | DELETE | oui | Supprime un reçu de l'historique |
 
-Les réglages retenus sont dans `config_extraction.json`, lu par `extraction.py`. L'ancien modèle est gardé dans `modele_final_v2.joblib`.
+### Sécurité
 
+- **Clé d'API** dans l'en-tête `X-API-Key`, comparée à temps constant → sinon **401**
+- **Limite de débit** : 30 lectures OCR par minute et par adresse IP → **429**
+- **Format** JPG, PNG ou PDF, et **signature** du fichier vérifiée (premiers octets) → **415**
+- **Taille** : 10 Mo et 5 pages au plus → **413**
+- **Données validées** avant l'enregistrement (date, total, longueurs) → **422**
+- **Requêtes SQL paramétrées** (pas d'injection SQL)
+- **Erreurs internes masquées** : le détail reste dans le journal du serveur → **500**
 
 ## Interface
-`streamlit run app.py` : dépôt d'une image ou d'un PDF, cadres sur les champs trouvés,
-correction manuelle, export CSV et JSON.
-### Numéro de facture : mesure à la main
 
-SROIE ne fournit pas le numéro de facture. Pour le mesurer, nous avons relevé
-à la main le numéro de 30 reçus tirés au hasard dans le jeu de test (dossier
-`verification_numero/`, hors dépôt), puis comparé avec ce que l'application extrait.
+| Page | Rôle |
+|---|---|
+| Accueil | Présentation, fonctionnement, précision mesurée |
+| Analyser un reçu | Champs extraits, cadres sur l'image, correction, enregistrement, export CSV / JSON |
+| Traitement par lot | Jusqu'à 20 reçus, tableau récapitulatif (champs à vérifier en orange), export et enregistrement |
+| Historique | Reçus enregistrés, suppression, export CSV |
 
-| Version du Regex | Exact | Faux numéros (reçus sans numéro) |
-|---|---|---|
-| Avant (6 étiquettes, séparateurs stricts) | 25,0 % (7/28) | 0/2 |
-| Après (étiquettes ajoutées, séparateurs souples, correction O/0) | **60,7 % (17/28)** | 0/2 |
+**Doublons** : un fichier déjà enregistré (même empreinte SHA-256) est refusé ; un reçu de la même
+société, à la même date et du même montant est signalé comme « doublon probable ».
 
-Améliorations : étiquettes `Chk`, `CB#`, `TRN`, `Invoice` sans `#` ; séparateurs
-comme `;` ; caractères parasites retirés (`$`) ; numéro coupé par un espace
-recollé ; lignes `GST`, `Tel`, `Reg` ignorées ; O et Q lus à la place d'un zéro corrigés.
+## Installation et lancement
 
-\* **Limite** :  Les erreurs restantes viennent surtout de l'OCR : caractère mal lu,
-numéro masqué ou tronqué, numéro absent du texte lu.
+1. Installer [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) (sous Windows, dans
+   `C:\Program Files\Tesseract-OCR\`, ou indiquer son chemin dans la variable `TESSERACT_CMD`).
+2. Installer les bibliothèques : `pip install -r requirements.txt`
+3. Exécuter `modele_ml.ipynb` pour créer `modele_final.joblib`.
+4. (Optionnel) Choisir une clé d'API, la même dans les deux terminaux. Sans clé, la clé de
+   développement `dev-recuscan` est utilisée.
+   - PowerShell : `$env:RECUSCAN_API_KEY="ma-cle-secrete"`
+   - Linux / macOS : `export RECUSCAN_API_KEY="ma-cle-secrete"`
+5. Terminal 1 : `python -m uvicorn api:app` — documentation interactive sur http://127.0.0.1:8000/docs
+6. Terminal 2 : `python -m streamlit run app.py`
+
+Pour repartir d'un historique vide, arrêter l'API et supprimer `recus.db`.

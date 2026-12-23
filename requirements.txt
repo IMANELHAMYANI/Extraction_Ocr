@@ -1,0 +1,20 @@
+# Extraction (OCR + modèle) — Tesseract OCR doit aussi être installé sur la machine
+opencv-python
+numpy
+pandas
+scikit-learn
+joblib
+pytesseract
+pypdfium2
+Pillow
+# API
+fastapi
+uvicorn
+python-multipart
+# Interface
+streamlit==1.50.0
+protobuf>=4.25.8,<5
+requests
+# Notebooks
+matplotlib
+jupyter

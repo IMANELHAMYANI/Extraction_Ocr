@@ -1,0 +1,16 @@
+[server]
+# même limite que l'API (10 Mo)
+maxUploadSize = 10
+
+[client]
+# cache le bouton « Deploy » et le menu développeur
+toolbarMode = "minimal"
+
+[theme]
+base = "light"
+primaryColor = "#2563eb"
+backgroundColor = "#f6f8fc"
+secondaryBackgroundColor = "#eef2f8"
+textColor = "#0f172a"
+borderColor = "#e5e9f2"
+baseRadius = "0.7rem"
