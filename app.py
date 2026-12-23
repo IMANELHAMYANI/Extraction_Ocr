@@ -11,6 +11,11 @@ import html
 import json
 import os
 import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+from urllib.parse import urlparse
 
 import cv2
 import numpy as np
@@ -18,6 +23,14 @@ import pandas as pd
 import pypdfium2 as pdfium
 import requests
 import streamlit as st
+
+# en déploiement (Streamlit Community Cloud), les réglages viennent des « secrets »
+try:
+    for _cle in ("RECUSCAN_API_KEY", "RECUSCAN_API_URL", "RECUSCAN_LANCER_API"):
+        if _cle in st.secrets:
+            os.environ.setdefault(_cle, str(st.secrets[_cle]))
+except Exception:  # pas de fichier de secrets en local
+    pass
 
 # adresse de l'API et clé (mêmes variables d'environnement que l'API)
 API_URL = os.environ.get("RECUSCAN_API_URL", "http://127.0.0.1:8000")
@@ -179,6 +192,32 @@ def enregistrer(recu):
 
 def empreinte_de(contenu):
     return hashlib.sha256(contenu).hexdigest()
+
+
+@st.cache_resource(show_spinner="Démarrage de l'API...")
+def demarrer_api():
+    """Déploiement : une seule commande est lancée (Streamlit), donc l'interface démarre
+    l'API dans un processus séparé, sur la même machine. En local, l'API se lance à part."""
+    try:
+        if requests.get(f"{API_URL}/sante", timeout=2).ok:
+            return None
+    except requests.RequestException:
+        pass
+    port = urlparse(API_URL).port or 8000
+    processus = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "api:app", "--host", "127.0.0.1", "--port", str(port)],
+        cwd=Path(__file__).resolve().parent, env=os.environ.copy())
+    for _ in range(120):  # le chargement du modèle prend quelques secondes
+        try:
+            if requests.get(f"{API_URL}/sante", timeout=2).ok:
+                break
+        except requests.RequestException:
+            time.sleep(1)
+    return processus
+
+
+if os.environ.get("RECUSCAN_LANCER_API") == "1":
+    demarrer_api()
 
 
 # ================================================================= règles communes

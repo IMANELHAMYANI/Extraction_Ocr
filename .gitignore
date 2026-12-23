@@ -9,6 +9,7 @@ verification_numero/
 *.csv
 *.pkl
 *.joblib
+!modele_final.joblib
 recus.db
 
 # Python / Jupyter

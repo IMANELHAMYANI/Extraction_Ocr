@@ -55,9 +55,9 @@ communes aux deux parties ont été retirées du test).
 | `api.py` | API REST FastAPI (extraction, sécurité, historique) |
 | `app.py` | Interface web Streamlit |
 | `.streamlit/config.toml` | Thème de l'interface et taille maximale des fichiers |
+| `requirements.txt`, `packages.txt` | Bibliothèques Python et paquets système (Tesseract) pour le déploiement |
 
-Le modèle `modele_final.joblib` (environ 100 Mo) n'est pas dans le dépôt : il dépasse la limite de
-GitHub. Il est créé en exécutant `modele_ml.ipynb`.
+Le modèle `modele_final.joblib` (environ 90 Mo, scikit-learn 1.8.0) est produit par `modele_ml.ipynb`.
 
 ## Architecture
 
@@ -107,7 +107,7 @@ société, à la même date et du même montant est signalé comme « doublon pr
 1. Installer [Tesseract OCR](https://github.com/UB-Mannheim/tesseract/wiki) (sous Windows, dans
    `C:\Program Files\Tesseract-OCR\`, ou indiquer son chemin dans la variable `TESSERACT_CMD`).
 2. Installer les bibliothèques : `pip install -r requirements.txt`
-3. Exécuter `modele_ml.ipynb` pour créer `modele_final.joblib`.
+3. (Optionnel) Réexécuter `modele_ml.ipynb` pour recréer `modele_final.joblib`.
 4. (Optionnel) Choisir une clé d'API, la même dans les deux terminaux. Sans clé, la clé de
    développement `dev-recuscan` est utilisée.
    - PowerShell : `$env:RECUSCAN_API_KEY="ma-cle-secrete"`
@@ -116,3 +116,18 @@ société, à la même date et du même montant est signalé comme « doublon pr
 6. Terminal 2 : `python -m streamlit run app.py`
 
 Pour repartir d'un historique vide, arrêter l'API et supprimer `recus.db`.
+
+## Déploiement (Streamlit Community Cloud)
+
+L'application est déployée sur Streamlit Community Cloud à partir de ce dépôt (fichier principal :
+`app.py`). Une seule commande y est lancée : l'interface démarre donc l'API dans un processus séparé,
+sur la même machine, quand la variable `RECUSCAN_LANCER_API` vaut `1`. Tesseract est installé grâce à
+`packages.txt`. Secrets à définir dans les réglages de l'application :
+
+```toml
+RECUSCAN_API_KEY = "une-cle-secrete"
+RECUSCAN_LANCER_API = "1"
+```
+
+Sur cette plateforme, l'historique (`recus.db`) repart de zéro à chaque redémarrage de l'application.
+

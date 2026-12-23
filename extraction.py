@@ -13,8 +13,11 @@ import pypdfium2 as pdfium
 import pytesseract
 
 DOSSIER = Path(__file__).resolve().parent
-pytesseract.pytesseract.tesseract_cmd = os.environ.get(
-    "TESSERACT_CMD", r"C:\Program Files\Tesseract-OCR\tesseract.exe")
+# chemin de Tesseract : variable TESSERACT_CMD, sinon l'installation Windows habituelle,
+# sinon la commande « tesseract » du système (Linux, déploiement)
+_WINDOWS = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+pytesseract.pytesseract.tesseract_cmd = (os.environ.get("TESSERACT_CMD")
+                                         or (_WINDOWS if Path(_WINDOWS).exists() else "tesseract"))
 modele = joblib.load(DOSSIER / "modele_final.joblib")
 societes_connues = json.loads((DOSSIER / "societes_connues.json").read_text(encoding="utf-8"))
 adresses_connues = json.loads((DOSSIER / "adresses_connues.json").read_text(encoding="utf-8"))

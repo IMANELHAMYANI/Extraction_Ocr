@@ -1,8 +1,8 @@
 # Extraction (OCR + modèle) — Tesseract OCR doit aussi être installé sur la machine
-opencv-python
+opencv-python-headless
 numpy
 pandas
-scikit-learn
+scikit-learn==1.8.0
 joblib
 pytesseract
 pypdfium2
